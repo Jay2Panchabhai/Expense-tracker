@@ -1,0 +1,48 @@
+{% extends "layout.html" %}
+{% block content %}
+<div class="row">
+  <div class="col-md-8">
+    <h2>Welcome</h2>
+    <p class="lead">Track your expenses quickly and easily.</p>
+
+    <div class="card mb-3">
+      <div class="card-body">
+        <h5 class="card-title">Total expenses</h5>
+        <p class="display-6">₹{{ '{:,.2f}'.format(total) }}</p>
+        <a href="{{ url_for('view_expenses') }}" class="btn btn-primary">View all</a>
+        <a href="{{ url_for('add_expense') }}" class="btn btn-outline-primary">Add expense</a>
+      </div>
+    </div>
+
+    <h5>Recent</h5>
+    <ul class="list-group">
+      {% for e in recent %}
+        <li class="list-group-item d-flex justify-content-between align-items-start">
+          <div>
+            <div class="fw-bold">{{ e.title }}</div>
+            <small class="text-muted">{{ e.category }} — {{ e.date }}</small>
+          </div>
+          <span>₹{{ '{:,.2f}'.format(e.amount) }}</span>
+        </li>
+      {% else %}
+        <li class="list-group-item">No expenses yet.</li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <div class="col-md-4">
+    <h5>Quick add</h5>
+    <form method="post" action="{{ url_for('add_expense') }}">
+      <div class="mb-2">
+        <input name="title" class="form-control" placeholder="Title" required>
+      </div>
+      <div class="mb-2">
+        <input name="amount" class="form-control" placeholder="Amount" required>
+      </div>
+      <div class="d-grid">
+        <button class="btn btn-success">Add</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

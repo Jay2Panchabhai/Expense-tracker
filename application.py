@@ -1,102 +1,118 @@
-from flask import Flask, render_template, request, redirect, url_for, flash
-from flask_sqlalchemy import SQLAlchemy
+from flask import Flask, render_template, request, redirect, url_for, jsonify
+import sqlite3
 from datetime import datetime
-import os
 
 app = Flask(__name__)
-# Secret key for flash messages (use a stronger key in production)
-app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'dev-secret-key')
+DB = "expenses.db"
 
-# SQLite DB file placed next to the app
-base_dir = os.path.abspath(os.path.dirname(__file__))
-db_path = os.path.join(base_dir, 'expenses.db')
-app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///' + db_path
-app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+def get_conn():
+    """Return a sqlite3 connection with Row factory for dict-like rows."""
+    conn = sqlite3.connect(DB)
+    conn.row_factory = sqlite3.Row
+    return conn
 
-db = SQLAlchemy(app)
-
-# Expense model (inside this file to avoid circular import)
-class Expense(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    title = db.Column(db.String(200), nullable=False)
-    amount = db.Column(db.Float, nullable=False)
-    date = db.Column(db.DateTime, default=datetime.utcnow)
-    category = db.Column(db.String(100), nullable=True)
-    notes = db.Column(db.Text, nullable=True)
-
-    def __repr__(self):
-        return f'<Expense {self.title} {self.amount}>'
-
-# create tables explicitly inside app context (avoid decorator issues)
-with app.app_context():
-    db.create_all()
-
-@app.route('/')
+@app.route("/", methods=["GET"])
 def index():
-    total = db.session.query(db.func.sum(Expense.amount)).scalar() or 0
-    recent = Expense.query.order_by(Expense.date.desc()).limit(5).all()
-    return render_template('index.html', total=total, recent=recent)
+    """Dashboard: list all expenses and a total."""
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT id, date, category, description, amount FROM expenses "
+        "ORDER BY date DESC, id DESC"
+    )
+    rows = cur.fetchall()
 
-@app.route('/expenses')
+    cur.execute("SELECT COALESCE(SUM(amount), 0) FROM expenses")
+    total = cur.fetchone()[0]
+
+    conn.close()
+    expenses = [dict(r) for r in rows]
+    return render_template("index.html", expenses=expenses, total=total)
+
+
+# Keep view_expenses as a separate endpoint (not nested).
+# For now it redirects to index (dashboard). If you want a separate page,
+# replace redirect(url_for("index")) with rendering a dedicated template.
+@app.route("/view_expenses", methods=["GET"], endpoint="view_expenses")
 def view_expenses():
-    expenses = Expense.query.order_by(Expense.date.desc()).all()
-    total = sum(e.amount for e in expenses)
-    return render_template('expenses.html', expenses=expenses, total=total)
+    """Show all expenses on a separate page."""
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute("SELECT id, date, category, description, amount FROM expenses ORDER BY date DESC, id DESC")
+    rows = cur.fetchall()
+    conn.close()
 
-@app.route('/add', methods=['GET', 'POST'])
+    expenses = [dict(r) for r in rows]
+    return render_template("view_expenses.html", expenses=expenses)
+
+
+@app.route("/add_expense", methods=["POST"])
 def add_expense():
-    if request.method == 'POST':
-        title = request.form.get('title', '').strip()
-        amount = request.form.get('amount', '').strip()
-        date_str = request.form.get('date', '').strip()
-        category = request.form.get('category', '').strip()
+    """
+    Accepts form-encoded or JSON data:
+      - date (YYYY-MM-DD) — optional (defaults to today)
+      - category (string) — required
+      - description (string) — optional
+      - amount (number) — required
+    """
+    data = request.get_json() if request.is_json else request.form
+    date_val = (data.get("date") or "").strip() or datetime.today().strftime("%Y-%m-%d")
+    category = (data.get("category") or "").strip()
+    description = (data.get("description") or "").strip()
+    amount_raw = (data.get("amount") or "").strip()
 
-        # basic validation
-        if not title or not amount:
-            flash('Title and amount are required.', 'danger')
-            return redirect(url_for('add_expense'))
+    if not category:
+        return jsonify({"status": "error", "message": "category required"}), 400
 
-        try:
-            amount_val = float(amount)
-        except ValueError:
-            flash('Amount must be a number (e.g. 12.50).', 'danger')
-            return redirect(url_for('add_expense'))
+    try:
+        amount = float(amount_raw)
+    except Exception:
+        return jsonify({"status": "error", "message": "invalid amount"}), 400
 
-        # parse date if provided, else now
-        if date_str:
-            try:
-                date_val = datetime.strptime(date_str, '%Y-%m-%d')
-            except ValueError:
-                flash('Date must be YYYY-MM-DD.', 'danger')
-                return redirect(url_for('add_expense'))
-        else:
-            date_val = datetime.utcnow()
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO expenses (date, category, description, amount) VALUES (?, ?, ?, ?)",
+        (date_val, category, description, amount)
+    )
+    conn.commit()
+    last_id = cur.lastrowid
+    conn.close()
 
-        new_expense = Expense(title=title, amount=amount_val, date=date_val, category=category)
-        db.session.add(new_expense)
-        db.session.commit()
-        flash('Expense added successfully.', 'success')
-        return redirect(url_for('view_expenses'))
+    # If called from a form submit, redirect back to index
+    if not request.is_json:
+        return redirect(url_for("index"))
 
-    # GET
-    return render_template('add_expense.html')
+    return jsonify({"status": "ok", "id": last_id}), 201
 
-@app.route('/delete/<int:expense_id>', methods=['POST'])
+
+@app.route("/api/expenses", methods=["GET"])
+def api_list_expenses():
+    """Return JSON list of expenses."""
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT id, date, category, description, amount FROM expenses "
+        "ORDER BY date DESC, id DESC"
+    )
+    rows = cur.fetchall()
+    conn.close()
+    return jsonify([dict(r) for r in rows])
+
+
+@app.route("/delete/<int:expense_id>", methods=["GET", "POST"])
 def delete_expense(expense_id):
-    expense = Expense.query.get_or_404(expense_id)
-    db.session.delete(expense)
-    db.session.commit()
-    flash('Expense deleted.', 'info')
-    return redirect(url_for('view_expenses'))
+    """Delete an expense by id (GET for quick dev testing; POST recommended for production)."""
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM expenses WHERE id = ?", (expense_id,))
+    conn.commit()
+    conn.close()
+    return redirect(url_for("index"))
 
-# health check
-@app.route('/health')
-def health():
-    return 'OK', 200
 
-if __name__ == '__main__':
-    # local dev
-    app.run(host='0.0.0.0', port=5000, debug=True)
+if __name__ == "__main__":
+    # Debug True for development only
+    app.run(debug=True, host="127.0.0.1", port=5000)
 
-# Expose for WSGI servers
-application = app
+

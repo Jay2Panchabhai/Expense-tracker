@@ -1,6 +1,9 @@
 {% extends "layout.html" %}
 {% block content %}
+
 <div class="row">
+
+  <!-- LEFT SIDE -->
   <div class="col-md-8">
     <h2>Welcome</h2>
     <p class="lead">Track your expenses quickly and easily.</p>
@@ -9,20 +12,23 @@
       <div class="card-body">
         <h5 class="card-title">Total expenses</h5>
         <p class="display-6">₹{{ '{:,.2f}'.format(total) }}</p>
-        <a href="{{ url_for('view_expenses') }}" class="btn btn-primary">View all</a>
-        <a href="{{ url_for('add_expense') }}" class="btn btn-outline-primary">Add expense</a>
+
+        <a href="{{ url_for('index') }}" class="btn btn-primary">View all</a>
       </div>
     </div>
 
     <h5>Recent</h5>
     <ul class="list-group">
-      {% for e in recent %}
+      {% for e in expenses %}
         <li class="list-group-item d-flex justify-content-between align-items-start">
           <div>
-            <div class="fw-bold">{{ e.title }}</div>
+            <div class="fw-bold">{{ e.description }}</div>
             <small class="text-muted">{{ e.category }} — {{ e.date }}</small>
           </div>
-          <span>₹{{ '{:,.2f}'.format(e.amount) }}</span>
+          <div class="text-end">
+            <div>₹{{ '{:,.2f}'.format(e.amount) }}</div>
+            <a href="{{ url_for('delete_expense', expense_id=e.id) }}" class="btn btn-sm btn-outline-danger mt-2">Delete</a>
+          </div>
         </li>
       {% else %}
         <li class="list-group-item">No expenses yet.</li>
@@ -30,19 +36,34 @@
     </ul>
   </div>
 
+  <!-- RIGHT SIDE -->
   <div class="col-md-4">
     <h5>Quick add</h5>
-    <form method="post" action="{{ url_for('add_expense') }}">
+
+    <form method="POST" action="{{ url_for('add_expense') }}">
       <div class="mb-2">
-        <input name="title" class="form-control" placeholder="Title" required>
+        <label class="form-label small">Date (optional)</label>
+        <input name="date" class="form-control" placeholder="YYYY-MM-DD">
       </div>
+
       <div class="mb-2">
-        <input name="amount" class="form-control" placeholder="Amount" required>
+        <label class="form-label small">Category *</label>
+        <input name="category" class="form-control" placeholder="Category" required>
       </div>
-      <div class="d-grid">
-        <button class="btn btn-success">Add</button>
+
+      <div class="mb-2">
+        <label class="form-label small">Description</label>
+        <input name="description" class="form-control" placeholder="Description (optional)">
       </div>
+
+      <div class="mb-2">
+        <label class="form-label small">Amount *</label>
+        <input name="amount" class="form-control" placeholder="Amount" required inputmode="decimal">
+      </div>
+
+      <button type="submit" class="btn btn-success w-100">Add</button>
     </form>
   </div>
 </div>
+
 {% endblock %}
